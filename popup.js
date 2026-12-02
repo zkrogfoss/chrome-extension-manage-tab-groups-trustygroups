@@ -1,0 +1,398 @@
+// Popup: mark the current tab into a group you name, open a whole group in this window, remove tabs or groups.
+// Sends nothing anywhere. Saved in chrome.storage.local under "groups" (see groups.js). DOM is built with createElement/textContent only.
+const $ = (id) => document.getElementById(id);
+const SVG_NS = "http://www.w3.org/2000/svg";
+const ICONS = {
+  add: "M12 5v14M5 12h14",
+  open: "M7 17 17 7M7 7h10v10", // arrow up-right: opens the whole group (user's pick from the icon gallery, 2026-12-01; the box-and-arrow "external link" read as "new window")
+  trash: "M3 6h18M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2",
+  chevron: "M6 9l6 6 6-6",
+  refresh: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5",
+  globe: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z", // shown when a group has no favicon to show
+  // The ids in GROUP_ICONS (groups.js): the few icons a group can be given instead of its site's favicon.
+  star: "M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.9L12 17.8 5.8 21.1 7 14.2 2 9.3l6.9-1z",
+  bolt: "M13 2 4 14h7l-1 8 9-12h-7z",
+  heart:"M19 14c1.5-1.5 3-3.2 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.8 0-3 .5-4.5 2-1.5-1.5-2.7-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4 3 5.5l7 7z",
+  bookmark: "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 1.9 2z",
+};
+
+let groups = [];
+let tab = null;        // the tab the popup was opened on, or null when it can't be saved (browser pages, new tab)
+let settings = parseSettings(undefined); // replaced by what storage holds, in start()
+let armed = null;      // key of the delete button that was clicked once and now asks "Delete?" ("g:<id>" or "t:<id>:<url>")
+const expanded = new Set(); // ids of the groups whose tab list is shown: never more than one (user, 2026-12-01), see showOnly
+const showOnly = (id) => { expanded.clear(); expanded.add(id); }; // an accordion: opening a group closes the others
+let drag = null;       // { group, from } while a tab row is being dragged
+let focusUrl = null;   // the address button to focus again after a keyboard move redraws the list
+let picking = null;    // id of the group whose icon choices are shown
+let library = [];      // favicon addresses the user pulled (ICONS_KEY), offered in every group's icon choices
+
+function say(text, isErr = false) {
+  $("note").textContent = text;
+  $("note").className = isErr ? "err" : "";
+  $("note").hidden = !text;
+}
+
+function icon(name, cls) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const solid = GROUP_ICONS.includes(name) ? "solid" : ""; // the group icons are filled shapes; the buttons' icons stay outlines
+  if (cls || solid) svg.setAttribute("class", [cls, solid].filter(Boolean).join(" "));
+  const path = document.createElementNS(SVG_NS, "path");
+  path.setAttribute("d", ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+// The favicon of a page, or the globe when there is none or it fails to load. Chrome loads the image itself from the site's own
+// address; the extension makes no request. no-referrer: the site isn't told which popup asked.
+function favicon(url, cls) {
+  if (!url) return icon("globe", cls);
+  const img = Object.assign(document.createElement("img"), { src: url, alt: "", referrerPolicy: "no-referrer" });
+  if (cls) img.className = cls;
+  img.addEventListener("error", () => img.replaceWith(icon("globe", cls)));
+  return img;
+}
+
+// What stands in front of a group's name: its chosen icon, else the favicon of its first tab.
+// Always the first tab's, so moving another tab to the top changes the group's icon. A tab saved without a favicon address (before
+// icons existed, or the page had none) gets the site's /favicon.ico instead, and the globe shows if that doesn't load either.
+const siteIcon = (group) => group.tabs[0] && (group.tabs[0].icon ?? siteFavicon(group.tabs[0].url));
+const isBuiltIn = (value) => GROUP_ICONS.includes(value);
+const groupGlyph = (group, cls) => (isBuiltIn(group.icon) ? icon(group.icon, cls) : favicon(group.icon ?? siteIcon(group), cls));
+
+async function setGroupIcon(group, id) { // id: a built-in id, a pulled address, or null for the site's own favicon
+  if (id) group.icon = id; else delete group.icon;
+  picking = null;
+  await commit();
+}
+
+// Does this image address load? An <img> needs no host permission (a fetch() to another site would), and reading a site's
+// <link rel=icon> would, so the popup can only try the one address every browser tries by default.
+function imageLoads(src) { // a function declaration, not a const: a test replaces it, as routing /favicon.ico there is unreliable
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.referrerPolicy = "no-referrer";
+    img.onload = () => resolve(true);
+    img.onerror = () => resolve(false);
+    img.src = src;
+  });
+}
+
+// Pulls a favicon into the library and gives it to this group (user, 2026-12-01: "pull any favicon ... in the list forever").
+// The page you are on supplies it (any site: its own favicon address); with none, the group's first page is tried at /favicon.ico.
+// The library is a list of addresses in storage, newest first; picking one later is one click, and it stays until the extension goes.
+async function pullIcon(group) {
+  let fresh = tab ? parseTab(tab).icon : undefined; // undefined unless an http(s) address
+  if (!fresh && group.tabs[0]) {
+    const guess = siteFavicon(group.tabs[0].url);
+    if (await imageLoads(guess)) fresh = guess;
+  }
+  if (!fresh) return say(group.tabs[0] ? `No icon found for ${new URL(group.tabs[0].url).host}.` : "This page has no icon to pull.", true);
+  library = parseIcons([fresh, ...library]); // newest first; an address already there moves to the front
+  await chrome.storage.local.set({ [ICONS_KEY]: library });
+  await setGroupIcon(group, fresh);
+}
+
+function iconButton(name, label, onClick, disabled = false) {
+  const b = Object.assign(document.createElement("button"), { type: "button", className: "icon-btn", title: label, disabled });
+  b.setAttribute("aria-label", label);
+  b.append(icon(name));
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+async function persist() {
+  await chrome.storage.local.set({ [GROUPS_KEY]: groups });
+}
+
+// Every change goes through here: forget the "armed" delete, redraw, then save. Redraw first: the old rows' handlers carry
+// their old indexes, so a second keypress or click arriving while the save is still running must already find the new rows.
+async function commit() {
+  armed = null;
+  picking = null;
+  say(""); // an old message must not outlive the next change; errors are set again by the caller after this
+  render();
+  await persist();
+}
+
+async function addCurrent(group) {
+  if (!tab) return say("This page can't be saved.", true);
+  const result = addTab(group, tab);
+  if (result === "duplicate") return say(`Already in ${group.name}.`);
+  if (result === "full") return say(`${group.name} is full (${MAX_TABS} tabs).`, true);
+  showOnly(group.id); // the new tab shows in the list: no "Added" message needed
+  await commit();
+}
+
+async function create() {
+  const name = cleanName($("name").value);
+  if (!name) return say("Type a group name.", true);
+  let group = groups.find((g) => g.name.toLowerCase() === name.toLowerCase()); // the same name means the same group
+  if (!group) {
+    if (groups.length >= MAX_GROUPS) return say(`Up to ${MAX_GROUPS} groups.`, true);
+    group = { id: crypto.randomUUID(), name, tabs: [] };
+    groups.push(group);
+  }
+  setField(false); // the field goes away again once the group exists (it clears the text too)
+  if (!tab) {
+    await commit(); // the group still gets made, just empty
+    return say("This page can't be saved.", true);
+  }
+  await addCurrent(group);
+}
+
+async function openGroup(group) {
+  if (!group.tabs.length) return;
+  // In the window you are in, in the saved order. All open in the background and the first one is shown last: showing it first
+  // moves focus to the page, Chrome closes the popup and its script stops, so only that one tab opened (user, 2026-12-02).
+  const opened = [];
+  for (const entry of group.tabs) opened.push(await chrome.tabs.create({ url: entry.url, active: false }));
+  await chrome.tabs.update(opened[0].id, { active: true });
+  window.close();
+}
+
+// With the setting on, the first click only turns the trash button into "Delete?" and the second one runs; off, it runs at once.
+function ask(key, confirmWanted, run) {
+  if (confirmWanted && armed !== key) {
+    armed = key;
+    return render();
+  }
+  return run();
+}
+
+// The trash button, or the "Delete?" it turns into after one click.
+function deleteButton(key, label, confirmWanted, run) {
+  const go = () => ask(key, confirmWanted, run);
+  if (armed !== key) return iconButton("trash", label, go);
+  const sure = Object.assign(document.createElement("button"), { type: "button", className: "icon-btn armed", textContent: "Delete?" });
+  sure.setAttribute("aria-label", `Confirm: ${label}`);
+  sure.addEventListener("click", go);
+  return sure;
+}
+
+async function removeGroup(group) {
+  groups = groups.filter((g) => g !== group);
+  await commit();
+}
+
+async function removeTab(group, entry) {
+  group.tabs = group.tabs.filter((t) => t !== entry);
+  await commit();
+}
+
+// Moves the tab at `from` so it ends up at index `to`. The saved order is the order Open uses.
+async function moveTab(group, from, to) {
+  if (to < 0 || to >= group.tabs.length || to === from) return;
+  const [entry] = group.tabs.splice(from, 1);
+  group.tabs.splice(to, 0, entry);
+  focusUrl = entry.url;
+  await commit();
+}
+
+function clearDrop() {
+  for (const row of document.querySelectorAll(".drop-before, .drop-after, .drop-into")) row.classList.remove("drop-before", "drop-after", "drop-into");
+}
+
+// Moves a tab from one group to another, to index `at` of the target. A tab already in the target (same address) stays where it is.
+async function moveToGroup(source, from, target, at) {
+  const entry = source.tabs[from];
+  if (!entry) return;
+  if (target.tabs.some((t) => t.url === entry.url)) return say(`Already in ${target.name}.`);
+  if (target.tabs.length >= MAX_TABS) return say(`${target.name} is full (${MAX_TABS} tabs).`, true);
+  source.tabs.splice(from, 1);
+  target.tabs.splice(Math.min(at, target.tabs.length), 0, entry);
+  showOnly(target.id); // show where it went (the source group closes)
+  await commit();
+}
+
+// A group's own row takes a dragged tab from another group and appends it; the outline shows which group will get it.
+function groupDropHandlers(row, group) {
+  row.addEventListener("dragover", (e) => {
+    if (!drag || drag.group === group) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    clearDrop();
+    row.classList.add("drop-into");
+  });
+  row.addEventListener("drop", (e) => {
+    if (!drag || drag.group === group) return;
+    e.preventDefault();
+    const { group: source, from } = drag;
+    drag = null;
+    clearDrop();
+    moveToGroup(source, from, group, group.tabs.length);
+  });
+}
+
+// Rows are draggable: within their group they reorder, onto another group's row or tabs they move there. The line shows where it lands.
+function dragHandlers(item, group, index) {
+  const before = (e) => e.clientY < item.getBoundingClientRect().top + item.getBoundingClientRect().height / 2;
+  item.draggable = true;
+  item.addEventListener("dragstart", (e) => {
+    drag = { group, from: index };
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", group.tabs[index].url);
+    item.classList.add("dragging");
+  });
+  item.addEventListener("dragend", () => { drag = null; item.classList.remove("dragging"); clearDrop(); });
+  item.addEventListener("dragover", (e) => {
+    if (!drag) return;
+    e.preventDefault(); // allows the drop
+    e.dataTransfer.dropEffect = "move";
+    clearDrop();
+    item.classList.add(before(e) ? "drop-before" : "drop-after");
+  });
+  item.addEventListener("drop", (e) => {
+    if (!drag) return;
+    e.preventDefault();
+    const insert = before(e) ? index : index + 1; // the slot between rows, counted before the dragged row is taken out
+    const { group: source, from } = drag;
+    drag = null;
+    clearDrop();
+    if (source === group) moveTab(group, from, insert > from ? insert - 1 : insert);
+    else moveToGroup(source, from, group, insert);
+  });
+}
+
+function groupRow(group) {
+  const li = document.createElement("li");
+  const row = document.createElement("div");
+  row.className = "g";
+  groupDropHandlers(row, group);
+  const glyph = Object.assign(document.createElement("button"), { type: "button", className: "gicon", title: `Icon for ${group.name}` });
+  glyph.setAttribute("aria-label", `Choose an icon for ${group.name}`);
+  glyph.setAttribute("aria-expanded", String(picking === group.id));
+  glyph.append(groupGlyph(group));
+  glyph.addEventListener("click", () => { // a view change only: nothing to save
+    picking = picking === group.id ? null : group.id;
+    armed = null;
+    render();
+  });
+  const toggle = Object.assign(document.createElement("button"), { type: "button", className: "name" });
+  const shown = expanded.has(group.id);
+  toggle.setAttribute("aria-expanded", String(shown));
+  toggle.append(
+    Object.assign(document.createElement("span"), { className: "label", textContent: group.name }),
+    Object.assign(document.createElement("span"), { className: "count", textContent: String(group.tabs.length) }),
+    icon("chevron", "chev"),
+  );
+  toggle.addEventListener("click", () => { // a view change only: nothing to save
+    if (shown) expanded.delete(group.id); else showOnly(group.id);
+    armed = null;
+    render();
+  });
+  row.append(
+    glyph,
+    toggle,
+    iconButton("add", `Add this tab to ${group.name}`, () => addCurrent(group), !tab),
+    iconButton("open", `Open ${group.name}`, () => openGroup(group), !group.tabs.length),
+  );
+  row.append(deleteButton(`g:${group.id}`, `Delete ${group.name}`, settings.confirmGroup, () => removeGroup(group)));
+  li.append(row);
+
+  if (picking === group.id) { // the choices: pull first, then the site's own favicon, the built-in icons, and the pulled library
+    const choices = document.createElement("div");
+    choices.className = "choices";
+    const pull = Object.assign(document.createElement("button"), { type: "button", className: "choice", title: "Pull the icon of the page you are on" });
+    pull.setAttribute("aria-label", `Pull the icon of this page into ${group.name}`);
+    pull.append(icon("refresh"));
+    pull.addEventListener("click", () => pullIcon(group));
+    choices.append(pull); // first in the row (user, 2026-12-01)
+    // Built-in shapes first, then the favicons: the site's own, then the pulled ones at the end (user, 2026-12-02).
+    // A pulled icon that is the site's own is not listed twice: the site's button stands for both (and is the marked one for either).
+    const own = siteIcon(group);
+    const options = [...GROUP_ICONS.map((id) => [id, id]), [null, `Use the site's icon`],
+      ...library.filter((address) => address !== own).map((address) => [address, `Pulled icon from ${new URL(address).host}`])];
+    for (const [id, label] of options) {
+      const b = Object.assign(document.createElement("button"), { type: "button", className: "choice", title: label });
+      b.setAttribute("aria-label", label);
+      b.setAttribute("aria-pressed", String(id === null ? (group.icon ?? null) === null || group.icon === own : group.icon === id));
+      b.append(isBuiltIn(id) ? icon(id) : favicon(id ?? siteIcon(group)));
+      b.addEventListener("click", () => setGroupIcon(group, id));
+      choices.append(b);
+    }
+    li.append(choices);
+  }
+
+  if (shown) {
+    const list = document.createElement("ul");
+    list.className = "tabs";
+    for (const [index, entry] of group.tabs.entries()) {
+      const item = document.createElement("li");
+      item.className = "t";
+      dragHandlers(item, group, index);
+      // The address, with its parameters, is what identifies a tab; the page title is only in the tooltip.
+      const address = Object.assign(document.createElement("button"), { type: "button", className: "title", textContent: shortUrl(displayUrl(entry.url)) });
+      address.setAttribute("aria-label", displayUrl(entry.url)); // the shortened text must not become the name a screen reader gets
+      address.title = `${entry.title}\n${entry.url}`;
+      address.dataset.url = entry.url;
+      address.addEventListener("click", () => chrome.tabs.create({ url: entry.url }));
+      address.addEventListener("keydown", (e) => { // the keyboard way to reorder: Alt+Up / Alt+Down
+        if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+        e.preventDefault();
+        moveTab(group, index, index + (e.key === "ArrowUp" ? -1 : 1));
+      });
+      item.append(address, deleteButton(`t:${group.id}:${entry.url}`, `Remove ${displayUrl(entry.url)} from ${group.name}`,
+        settings.confirmTab, () => removeTab(group, entry)));
+      list.append(item);
+    }
+    li.append(list);
+  }
+  return li;
+}
+
+function render() {
+  $("groups").replaceChildren(...groups.map(groupRow));
+  $("empty").hidden = groups.length > 0;
+  if (!groups.length) setField(true, false); // with no group the field is the only way in, so it is always shown
+  if (focusUrl) { // after a keyboard move the redrawn button must keep the focus, or a second keypress would go nowhere
+    [...document.querySelectorAll(".t .title")].find((b) => b.dataset.url === focusUrl)?.focus();
+    focusUrl = null;
+  }
+}
+
+async function start() {
+  const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+  tab = active && isSavable(active.url) ? { url: active.url, title: active.title, icon: active.favIconUrl } : null; // icon: parseTab drops it unless it is an http(s) address
+  const stored = await chrome.storage.local.get([GROUPS_KEY, SETTINGS_KEY, ICONS_KEY]);
+  groups = parseGroups(stored[GROUPS_KEY]);
+  library = parseIcons(stored[ICONS_KEY]);
+  settings = parseSettings(stored[SETTINGS_KEY]);
+  $("confirmGroup").checked = settings.confirmGroup;
+  $("confirmTab").checked = settings.confirmTab;
+  render();
+}
+
+// Settings panel: opens under the header; each switch saves as soon as it is flipped.
+$("settings-btn").addEventListener("click", () => {
+  const open = !$("settings").classList.contains("open");
+  $("settings").classList.toggle("open", open);
+  $("settings").inert = !open; // closed switches must not take focus
+  $("settings-btn").setAttribute("aria-expanded", String(open));
+});
+for (const field of ["confirmGroup", "confirmTab"]) {
+  $(field).addEventListener("change", async () => {
+    settings = { ...settings, [field]: $(field).checked };
+    armed = null;
+    await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+    render();
+  });
+}
+
+// The name field is hidden while groups exist (user, 2026-12-02): the accent button in the header shows it, and it hides again after
+// a group is made, on Escape, or when the button is pressed again. It never takes the focus on its own (no autofocus).
+function setField(show, focus = true) {
+  if (!show && !groups.length) return; // nothing to go back to
+  $("main").hidden = !show;
+  $("new-btn").setAttribute("aria-expanded", String(show));
+  if (show && focus) $("name").focus();
+  if (!show) $("name").value = "";
+}
+$("new-btn").addEventListener("click", () => setField($("main").hidden));
+$("name").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") create();
+  else if (e.key === "Escape") { e.preventDefault(); setField(false); } // preventDefault: Escape would also close the popup
+});
+start();

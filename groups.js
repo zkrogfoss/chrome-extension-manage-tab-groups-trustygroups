@@ -1,0 +1,71 @@
+// What the popup stores and how it is checked. Storage holds one key, "groups": a list of { id, name, icon? (built-in id or pulled address), tabs: [{ url, title, icon? }] }.
+// Sends nothing anywhere. Everything read from storage goes through parseGroups, so a damaged or foreign value is ignored.
+const GROUPS_KEY = "groups";
+const SETTINGS_KEY = "settings"; // { confirmGroup, confirmTab }: ask before deleting a group / removing a tab
+const MAX_GROUPS = 50;
+const MAX_TABS = 100; // per group; keeps storage small and a group openable
+
+// A group may carry one of these icon ids (drawn in popup.js); without one it shows the favicon of its first tab.
+const GROUP_ICONS = ["star", "heart", "bookmark", "bolt"]; // four filled shapes (user, 2026-12-02)
+const ICONS_KEY = "icons"; // the library of favicons the user pulled: a list of http(s) addresses, kept until the extension is removed
+const MAX_ICONS = 50;
+
+// Only ordinary web pages: opening javascript:, data: or browser-internal addresses from a saved list is never wanted.
+const isSavable = (url) => typeof url === "string" && url.length <= 2000 && /^https?:\/\//i.test(url);
+// What the list shows for a tab: the address as saved, query and all, without the http(s):// that every entry has.
+// Two pages of one site often share a title and differ only in their parameters, so the address is the identity (also in addTab).
+const displayUrl = (url) => url.replace(/^https?:\/\//i, "");
+// One line per address in the list: a long one keeps its start (the site) and its end (the part that tells two pages apart,
+// like ?mock=22) with a "…" between; the full address is in the tooltip and the accessible name.
+// 50 characters is what fits the 400px popup in one line (42 fitted 364px); more and the CSS ellipsis cuts the end again.
+const shortUrl = (text, max = 50) => (text.length <= max ? text
+  : `${text.slice(0, Math.ceil((max - 1) * 0.6))}…${text.slice(-Math.floor((max - 1) * 0.4))}`);
+const cleanName =(value) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 40) : "");
+const cleanTitle = (value, url) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 200) : url);
+
+function parseTab(value) {
+  if (!value || typeof value !== "object" || !isSavable(value.url)) return null;
+  const tab = { url: value.url, title: cleanTitle(value.title, value.url) };
+  if (isSavable(value.icon)) tab.icon = value.icon; // the favicon address the tab had when it was saved, shown by the popup
+  return tab;
+}
+
+// A list of valid groups: unknown shapes, empty names, repeated ids and bad tabs are dropped.
+function parseGroups(value) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  const groups = [];
+  for (const item of value.slice(0, MAX_GROUPS)) {
+    if (!item || typeof item !== "object") continue;
+    const name = cleanName(item.name);
+    if (!name || typeof item.id !== "string" || !item.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    const tabs = (Array.isArray(item.tabs) ? item.tabs : []).slice(0, MAX_TABS).map(parseTab).filter(Boolean);
+    const group = { id: item.id, name, tabs };
+    if (GROUP_ICONS.includes(item.icon) || isSavable(item.icon)) group.icon = item.icon; // one of our ids, or a pulled favicon address; nothing else
+    groups.push(group);
+  }
+  return groups;
+}
+
+// The pulled-favicon library: valid web addresses only, no repeats, at most MAX_ICONS.
+function parseIcons(value) {
+  return Array.isArray(value) ? [...new Set(value.filter(isSavable))].slice(0, MAX_ICONS) : [];
+}
+
+// The address every browser tries for a site's icon, whatever page of the site is saved.
+const siteFavicon = (url) => new URL("/favicon.ico", url).href;
+
+// Both confirmations are on unless the saved value is exactly false, so a missing or damaged value never turns a safety off.
+function parseSettings(value) {
+  const v = value && typeof value === "object" ? value : {};
+  return { confirmGroup: v.confirmGroup !== false, confirmTab: v.confirmTab !== false };
+}
+
+// Adds a tab to a group unless its address is already there. Returns "added", "duplicate" or "full".
+function addTab(group, tab) {
+  if (group.tabs.some((t) => t.url === tab.url)) return "duplicate";
+  if (group.tabs.length >= MAX_TABS) return "full";
+  group.tabs.push(parseTab(tab));
+  return "added";
+}

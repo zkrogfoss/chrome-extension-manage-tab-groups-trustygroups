@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en" data-brand="groups">
+<head>
+<meta charset="utf-8">
+<title>TrustyGroups – Tab Groups</title>
+<script src="theme.js"></script>
+<link rel="stylesheet" href="popup.css">
+<style>
+  /* The body is a one-column grid whose column grows to the widest row's minimum size: an input's own width and a long group name
+     counted toward it and pushed the popup wider than 260px (a horizontal scrollbar). 0 lets every row shrink to the column instead. */
+  body > *, #groups > li, .tabs > li { min-width: 0; } /* the two lists are grids as well, with the same problem one level down */
+  /* A list popup wants room for addresses: wider than the usual 260px (user, 2026-12-01: first 2x, then 70% of that = 364px, then +10% = 400px). */
+  body { width: 400px; }
+  .tools { display: flex; align-items: center; }
+  /* The way to a new group (user, 2026-12-02: the always-visible field took too much room): an accent-coloured button, so it is obvious. */
+  #new-btn { color: color-mix(in srgb, var(--accent) 60%, var(--muted)); } /* dimmed (user: "a bit dimmer"); full orange on hover and when open */
+  #new-btn:hover, #new-btn[aria-expanded="true"] { color: var(--accent); background: var(--soft); }
+  #settings-btn[aria-expanded="true"] { color: var(--fg); background: var(--soft); }
+  /* Settings slide open by animating the row height 0fr -> 1fr. The negative margin cancels the body's 4px grid gap while closed,
+     so a closed panel takes no space; the first label's own margin is the space under the header line (clipped away when closed). */
+  #settings { display: grid; grid-template-rows: 0fr; margin-top: -4px; opacity: 0; visibility: hidden;
+    transition: grid-template-rows .28s cubic-bezier(.2, .8, .2, 1), margin .28s cubic-bezier(.2, .8, .2, 1), opacity .2s, visibility 0s .28s; }
+  #settings.open { grid-template-rows: 1fr; margin-top: 0; opacity: 1; visibility: visible; transition-delay: 0s; }
+  #settings .inner { display: grid; gap: 8px; min-height: 0; overflow: hidden; }
+  #settings .inner > label:first-child { margin-top: 10px; }
+  #settings .inner > label:last-child { margin-bottom: 4px; }
+  @media (prefers-reduced-motion: reduce) { #settings, #settings.open { transition: none; } }
+  /* The new-group row is the main action: ~14px of space below the header line and above the list (10px margin + the 4px grid gap). */
+  /* The name field sits below the list (user, 2026-12-01), above the status line. ~14px of space above it (10px + the 4px gap);
+     below it the body's own bottom padding. The list has the same ~14px under the header line; an empty list leaves the layout. */
+  #main { margin: 10px 0 0; }
+  /* The name field's personality (user, 2026-12-01): a folder-plus glyph inside it that turns accent on focus, and a "↵" at the right
+     edge that shows once something is typed, so the placeholder can stay short. Both sit over the input and ignore the mouse. */
+  .namebox { position: relative; }
+  .namebox svg { position: absolute; left: 11px; top: 50%; width: 15px; height: 15px; margin-top: -7.5px; color: var(--muted); pointer-events: none;
+    transition: color .15s; }
+  .namebox:focus-within svg { color: var(--accent); }
+  .namebox .field { padding-left: 34px; padding-right: 34px; }
+  .namebox .enter { position: absolute; right: 12px; top: 50%; margin-top: -8px; line-height: 16px; color: var(--muted); pointer-events: none; opacity: 0;
+    transition: opacity .15s; }
+  .namebox .field:not(:placeholder-shown) ~ .enter { opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .namebox svg, .namebox .enter { transition: none; } }
+  #groups { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px; }
+  #groups:empty { display: none; }
+  /* One row per group. The name starts 12px in, where the text inside the field above starts; the hover box has the field's edges. */
+  .g { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+  .g:hover { background: var(--soft); }
+  /* The icon in front of the name: 12px in (where the name used to start), 16px wide; its button is the group's icon picker. */
+  .g .gicon { flex: none; display: grid; place-items: center; align-self: stretch; padding: 0 0 0 6px; width: 22px; color: var(--muted);
+    background: none; border: 0; cursor: pointer; }
+  .g .gicon:hover, .g .gicon[aria-expanded="true"] { color: var(--fg); }
+  .g .gicon svg, .g .gicon img { width: 16px; height: 16px; }
+  /* The picker: one row under the group, aligned with the tab list. The chosen one is marked with the accent. */
+  .choices { display: flex; flex-wrap: wrap; gap: 2px; margin: 2px 0 4px; } /* wraps: the pulled library can be long */
+  .choice { display: grid; place-items: center; width: 28px; height: 26px; color: var(--muted); background: none; border: 0; border-radius: 8px; cursor: pointer; }
+  .choice:hover { background: var(--soft); color: var(--fg); }
+  /* The chosen one: an accent ring (a favicon ignores the text colour, so colour alone could not mark it) on a soft box. */
+  .choice[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 9%, var(--bg)); color: var(--accent); } /* a faint orange box, no ring (user: "barely visible, but clear") */
+  .choice svg, .choice img { width: 15px; height: 15px; }
+  svg.solid { fill: currentColor; } /* the built-in group icons are filled */
+  .g .name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 6px 0 6px 8px; font: inherit; color: var(--fg);
+    text-align: left; background: none; border: 0; cursor: pointer; }
+  .g .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; } /* the design's title style (12px/600): groups are titles, tab addresses stay 11px muted */
+  .g .count { flex: none; color: var(--muted); }
+  .g .chev { flex: none; width: 14px; height: 14px; margin-left: auto; color: var(--muted); transition: transform .15s; }
+  .g .name[aria-expanded="true"] .chev { transform: rotate(180deg); }
+  /* Smaller than the header's 30px / 18px buttons (user, 2026-12-01: "a bit too big"); the tab rows below use the same 26px. */
+  .g .icon-btn { width: 26px; height: 26px; }
+  .g .icon-btn svg { width: 15px; height: 15px; }
+  .g .icon-btn:disabled { opacity: .35; cursor: default; }
+  .g .icon-btn:disabled:hover { background: transparent; color: var(--muted); }
+  /* First click on delete arms it (the button says what happens); a second click deletes. */
+  /* The tab rows' .icon-btn rule (fixed 26px) is later in this file and equally specific, so the tab version names both classes:
+     otherwise "Delete?" kept 26px and ran out of the row to the right. */
+  .g .armed, .t .icon-btn.armed { width: auto; padding: 0 8px; font: inherit; color: var(--err); }
+  .tabs { list-style: none; margin: 0 0 4px; /* no indent (user, 2026-12-01): the rows have the group row's edges, the address text keeps its 12px inset */ padding: 0; display: grid; gap: 0; }
+  .t { display: flex; align-items: center; gap: 2px; border-radius: 8px; }
+  /* No background on hover (user, 2026-12-01): the address takes an orange instead (see .title:hover). */
+  .t:hover { background: none; }
+  /* Reordering: the dragged row fades, an accent line marks the slot it will drop into. */
+  .t.dragging { opacity: .4; }
+  .t.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+  .t.drop-after { box-shadow: 0 2px 0 var(--accent); }
+  .g.drop-into { box-shadow: inset 0 0 0 2px var(--accent); } /* another group's row: the tab will be added to that group */
+  /* The tabs are indented as a block (see .tabs), so the row, its hover box and its text move together; the text keeps the 12px inset. */
+  /* One line per address (user, 2026-12-01: "neater"): popup.js shortens a long one in the middle (shortUrl), so the start and the end
+     show; the ellipsis here is only a safety net for a wide font. The full address is in the tooltip. Wrapping long queries also
+     pushed the popup past Chrome's 600px popup height, which adds a scrollbar to the whole popup. */
+  .t .title { flex: 1; min-width: 0; padding: 4px 0 4px 12px; font: inherit; color: var(--muted); text-align: left; background: none; border: 0;
+    cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t .title:hover { color: color-mix(in srgb, var(--accent) 70%, var(--line)); } /* 2x the field outline's 35% (user, 2026-12-01: "even brighter") */
+  .t .icon-btn { width: 26px; height: 26px; }
+  .t .icon-btn svg { width: 14px; height: 14px; }
+  #empty { margin: 10px 0 0; padding-left: 12px; color: var(--muted); }
+  #note { margin-top: 6px; } /* the status line is last, a little apart from the list */
+  @media (prefers-reduced-motion: reduce) { .g .chev { transition: none; } }
+</style>
+</head>
+<body>
+  <header>
+    <h1>TrustyGroups – Tab Groups</h1>
+    <div class="tools">
+    <button class="icon-btn" id="new-btn" type="button" title="New group" aria-label="New group" aria-expanded="false" aria-controls="main">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10v6M9 13h6M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></svg>
+    </button>
+    <button class="icon-btn" id="settings-btn" type="button" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h8M16 6h4M4 12h3M11 12h9M4 18h10M18 18h2M12 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M14 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>
+    </button>
+    <button class="icon-btn" id="theme" type="button" title="Light or dark" aria-label="Switch light or dark theme">
+      <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+      <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    </button>
+    </div>
+  </header>
+  <div id="settings" inert>
+    <div class="inner">
+      <label for="confirmGroup">Confirm before deleting a group
+        <span class="switch"><input id="confirmGroup" type="checkbox" role="switch" checked><span class="track"></span></span>
+      </label>
+      <label for="confirmTab">Confirm before removing a tab
+        <span class="switch"><input id="confirmTab" type="checkbox" role="switch" checked><span class="track"></span></span>
+      </label>
+    </div>
+  </div>
+  <ul id="groups"></ul>
+  <p id="empty" hidden>No groups yet. Name one below and it gets this tab.</p>
+  <div id="main" hidden>
+    <div class="namebox">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10v6M9 13h6M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></svg>
+      <input id="name" class="field" placeholder="New group" aria-label="New group name" maxlength="40" spellcheck="false">
+      <span class="enter" aria-hidden="true">↵</span>
+    </div>
+  </div>
+  <p id="note" role="status" hidden></p>
+  <script src="groups.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

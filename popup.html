@@ -13,7 +13,8 @@
   body { width: 400px; }
   .tools { display: flex; align-items: center; }
   /* The way to a new group (user, 2026-12-02: the always-visible field took too much room): an accent-coloured button, so it is obvious. */
-  #new-btn { color: color-mix(in srgb, var(--accent) 60%, var(--muted)); } /* dimmed (user: "a bit dimmer"); full orange on hover and when open */
+  :root { --dim-accent: color-mix(in srgb, var(--accent) 60%, var(--muted)); } /* one dimmed orange for the New group button and the sleeping moons (user: they must match) */
+  #new-btn { color: var(--dim-accent); } /* full orange on hover and when open */
   #new-btn:hover, #new-btn[aria-expanded="true"] { color: var(--accent); background: var(--soft); }
   #settings-btn[aria-expanded="true"] { color: var(--fg); background: var(--soft); }
   /* Settings slide open by animating the row height 0fr -> 1fr. The negative margin cancels the body's 4px grid gap while closed,
@@ -23,7 +24,10 @@
   #settings.open { grid-template-rows: 1fr; margin-top: 0; opacity: 1; visibility: visible; transition-delay: 0s; }
   #settings .inner { display: grid; gap: 8px; min-height: 0; overflow: hidden; }
   #settings .inner > label:first-child { margin-top: 10px; }
-  #settings .inner > label:last-child { margin-bottom: 4px; }
+  #settings .inner > :last-child { margin-bottom: 4px; }
+  /* Backup and moving between browsers (user, 2026-12-02: "just add a simple import export"): two buttons side by side, one file, no sync. */
+  .actions { display: flex; gap: 8px; margin-top: 2px; }
+  .actions .btn { flex: 1; }
   @media (prefers-reduced-motion: reduce) { #settings, #settings.open { transition: none; } }
   /* The new-group row is the main action: ~14px of space below the header line and above the list (10px margin + the 4px grid gap). */
   /* The name field sits below the list (user, 2026-12-01), above the status line. ~14px of space above it (10px + the 4px gap);
@@ -89,6 +93,10 @@
   .t .title { flex: 1; min-width: 0; padding: 4px 0 4px 12px; font: inherit; color: var(--muted); text-align: left; background: none; border: 0;
     cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .t .title:hover { color: color-mix(in srgb, var(--accent) 70%, var(--line)); } /* 2x the field outline's 35% (user, 2026-12-01: "even brighter") */
+  /* A sleeping tab: the address dims and its moon button turns accent; for the others the moon is a plain muted icon like the trash. */
+  .t.asleep .title { opacity: .45; }
+  .t .icon-btn[aria-pressed="false"], .t .icon-btn:not([aria-pressed]):not(.armed) { opacity: .3; } /* the tab trash too (user); "Delete?" stays full */ /* orange only for the sleeping tab (user): the others stay grey and recede */
+  .t .icon-btn[aria-pressed="true"] { color: var(--dim-accent); }
   .t .icon-btn { width: 26px; height: 26px; }
   .t .icon-btn svg { width: 14px; height: 14px; }
   #empty { margin: 10px 0 0; padding-left: 12px; color: var(--muted); }
@@ -120,6 +128,14 @@
       <label for="confirmTab">Confirm before removing a tab
         <span class="switch"><input id="confirmTab" type="checkbox" role="switch" checked><span class="track"></span></span>
       </label>
+      <label for="rememberOpen">Keep the last group open
+        <span class="switch"><input id="rememberOpen" type="checkbox" role="switch" checked><span class="track"></span></span>
+      </label>
+      <div class="actions">
+        <button class="btn" id="export" type="button">Export groups</button>
+        <button class="btn" id="import" type="button">Import groups</button>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+      </div>
     </div>
   </div>
   <ul id="groups"></ul>

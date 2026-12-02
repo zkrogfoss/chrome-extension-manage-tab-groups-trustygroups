@@ -1,10 +1,12 @@
 // What the popup stores and how it is checked. Storage holds one key, "groups": a list of { id, name, icon? (built-in id or pulled address), tabs: [{ url, title, icon? }] }.
 // Sends nothing anywhere. Everything read from storage goes through parseGroups, so a damaged or foreign value is ignored.
 const GROUPS_KEY = "groups";
-const SETTINGS_KEY = "settings"; // { confirmGroup, confirmTab }: ask before deleting a group / removing a tab
+const SETTINGS_KEY = "settings"; // { confirmGroup, confirmTab, rememberOpen }: ask before deleting a group / removing a tab; reopen the last open group
+const OPEN_KEY = "openGroup"; // id of the group that was open when the popup closed ("" = none), only kept while rememberOpen is on
 const MAX_GROUPS = 50;
 const MAX_TABS = 100; // per group; keeps storage small and a group openable
 
+const isAwake = (entry) => !entry.sleeping; // the tabs Open opens
 // A group may carry one of these icon ids (drawn in popup.js); without one it shows the favicon of its first tab.
 const GROUP_ICONS = ["star", "heart", "bookmark", "bolt"]; // four filled shapes (user, 2026-12-02)
 const ICONS_KEY = "icons"; // the library of favicons the user pulled: a list of http(s) addresses, kept until the extension is removed
@@ -27,6 +29,7 @@ function parseTab(value) {
   if (!value || typeof value !== "object" || !isSavable(value.url)) return null;
   const tab = { url: value.url, title: cleanTitle(value.title, value.url) };
   if (isSavable(value.icon)) tab.icon = value.icon; // the favicon address the tab had when it was saved, shown by the popup
+  if (value.sleeping === true) tab.sleeping = true; // kept in the group, but Open leaves it out (absent = awake)
   return tab;
 }
 
@@ -59,7 +62,7 @@ const siteFavicon = (url) => new URL("/favicon.ico", url).href;
 // Both confirmations are on unless the saved value is exactly false, so a missing or damaged value never turns a safety off.
 function parseSettings(value) {
   const v = value && typeof value === "object" ? value : {};
-  return { confirmGroup: v.confirmGroup !== false, confirmTab: v.confirmTab !== false };
+  return { confirmGroup: v.confirmGroup !== false, confirmTab: v.confirmTab !== false, rememberOpen: v.rememberOpen !== false };
 }
 
 // Adds a tab to a group unless its address is already there. Returns "added", "duplicate" or "full".

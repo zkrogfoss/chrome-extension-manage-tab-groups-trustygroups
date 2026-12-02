@@ -7,6 +7,7 @@ const ICONS = {
   open: "M7 17 17 7M7 7h10v10", // arrow up-right: opens the whole group (user's pick from the icon gallery, 2026-12-01; the box-and-arrow "external link" read as "new window")
   trash: "M3 6h18M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2",
   chevron: "M6 9l6 6 6-6",
+  moon: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z", // sleeping tabs (same shape as the header's dark-mode moon)
   refresh: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5",
   globe: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z", // shown when a group has no favicon to show
   // The ids in GROUP_ICONS (groups.js): the few icons a group can be given instead of its site's favicon.
@@ -144,11 +145,12 @@ async function create() {
 }
 
 async function openGroup(group) {
-  if (!group.tabs.length) return;
+  const awake = group.tabs.filter(isAwake); // sleeping tabs stay in the group but do not open with it
+  if (!awake.length) return;
   // In the window you are in, in the saved order. All open in the background and the first one is shown last: showing it first
   // moves focus to the page, Chrome closes the popup and its script stops, so only that one tab opened (user, 2026-12-02).
   const opened = [];
-  for (const entry of group.tabs) opened.push(await chrome.tabs.create({ url: entry.url, active: false }));
+  for (const entry of awake) opened.push(await chrome.tabs.create({ url: entry.url, active: false }));
   await chrome.tabs.update(opened[0].id, { active: true });
   window.close();
 }
@@ -188,6 +190,11 @@ async function moveTab(group, from, to) {
   const [entry] = group.tabs.splice(from, 1);
   group.tabs.splice(to, 0, entry);
   focusUrl = entry.url;
+  await commit();
+}
+
+async function toggleSleep(entry) {
+  if (entry.sleeping) delete entry.sleeping; else entry.sleeping = true;
   await commit();
 }
 
@@ -287,7 +294,7 @@ function groupRow(group) {
     glyph,
     toggle,
     iconButton("add", `Add this tab to ${group.name}`, () => addCurrent(group), !tab),
-    iconButton("open", `Open ${group.name}`, () => openGroup(group), !group.tabs.length),
+    iconButton("open", `Open ${group.name}`, () => openGroup(group), !group.tabs.some(isAwake)),
   );
   row.append(deleteButton(`g:${group.id}`, `Delete ${group.name}`, settings.confirmGroup, () => removeGroup(group)));
   li.append(row);
@@ -334,7 +341,12 @@ function groupRow(group) {
         e.preventDefault();
         moveTab(group, index, index + (e.key === "ArrowUp" ? -1 : 1));
       });
-      item.append(address, deleteButton(`t:${group.id}:${entry.url}`, `Remove ${displayUrl(entry.url)} from ${group.name}`,
+      // The moon puts a tab to sleep (user, 2026-12-02): it stays in the group, but Open leaves it out. Pressed = asleep, the address dims.
+      const sleep = iconButton("moon", entry.sleeping ? `Wake ${displayUrl(entry.url)}: open it with ${group.name}` : `Let ${displayUrl(entry.url)} sleep: don't open it with ${group.name}`,
+        () => toggleSleep(entry));
+      sleep.setAttribute("aria-pressed", String(!!entry.sleeping));
+      item.classList.toggle("asleep", !!entry.sleeping);
+      item.append(address, sleep, deleteButton(`t:${group.id}:${entry.url}`, `Remove ${displayUrl(entry.url)} from ${group.name}`,
         settings.confirmTab, () => removeTab(group, entry)));
       list.append(item);
     }
@@ -343,7 +355,18 @@ function groupRow(group) {
   return li;
 }
 
+// With "Keep the last group open" on (the default), the group that is open is saved, so the next time the popup opens it is open again.
+// Written only when it changed; off, nothing stays saved.
+let savedOpen = "";
+function rememberOpen() {
+  const id = settings.rememberOpen ? [...expanded][0] ?? "" : "";
+  if (id === savedOpen) return;
+  savedOpen = id;
+  chrome.storage.local.set({ [OPEN_KEY]: id });
+}
+
 function render() {
+  rememberOpen();
   $("groups").replaceChildren(...groups.map(groupRow));
   $("empty").hidden = groups.length > 0;
   if (!groups.length) setField(true, false); // with no group the field is the only way in, so it is always shown
@@ -356,12 +379,15 @@ function render() {
 async function start() {
   const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
   tab = active && isSavable(active.url) ? { url: active.url, title: active.title, icon: active.favIconUrl } : null; // icon: parseTab drops it unless it is an http(s) address
-  const stored = await chrome.storage.local.get([GROUPS_KEY, SETTINGS_KEY, ICONS_KEY]);
+  const stored = await chrome.storage.local.get([GROUPS_KEY, SETTINGS_KEY, ICONS_KEY, OPEN_KEY]);
   groups = parseGroups(stored[GROUPS_KEY]);
   library = parseIcons(stored[ICONS_KEY]);
   settings = parseSettings(stored[SETTINGS_KEY]);
   $("confirmGroup").checked = settings.confirmGroup;
   $("confirmTab").checked = settings.confirmTab;
+  $("rememberOpen").checked = settings.rememberOpen;
+  savedOpen = typeof stored[OPEN_KEY] === "string" ? stored[OPEN_KEY] : "";
+  if (settings.rememberOpen && groups.some((g) => g.id === savedOpen)) showOnly(savedOpen); // a deleted group is simply not found
   render();
 }
 
@@ -372,7 +398,7 @@ $("settings-btn").addEventListener("click", () => {
   $("settings").inert = !open; // closed switches must not take focus
   $("settings-btn").setAttribute("aria-expanded", String(open));
 });
-for (const field of ["confirmGroup", "confirmTab"]) {
+for (const field of ["confirmGroup", "confirmTab", "rememberOpen"]) {
   $(field).addEventListener("change", async () => {
     settings = { ...settings, [field]: $(field).checked };
     armed = null;
@@ -380,6 +406,51 @@ for (const field of ["confirmGroup", "confirmTab"]) {
     render();
   });
 }
+
+// Export / import (user, 2026-12-02): one JSON file with the groups and the pulled-icon library. Import adds to what is there: a group
+// with the same name gets the tabs it does not have yet, other groups are added, nothing is removed or replaced. No new permission.
+async function exportGroups() {
+  const data = { app: "TrustyGroups", version: 1, groups, icons: library };
+  const text = JSON.stringify(data, null, 2);
+  // A plain download, to the browser's download folder. A Save As dialog (showSaveFilePicker) was tried on 2026-12-02 and dropped: in a real
+  // popup the file was not written (Chrome closes the popup when the dialog takes the focus, so the script stops before it writes).
+  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  Object.assign(document.createElement("a"), { href: url, download: "trustygroups.json" }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function importGroups(file) {
+  const bad = () => say("That file isn't a TrustyGroups export.", true);
+  if (file.size > 5_000_000) return bad(); // a real export is a few KB
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { return bad(); }
+  const incoming = parseGroups(Array.isArray(data) ? data : data?.groups); // everything goes through the same checks as storage
+  if (!incoming.length) return bad();
+  let changed = 0;
+  for (const item of incoming) {
+    let group = groups.find((g) => g.name.toLowerCase() === item.name.toLowerCase());
+    if (!group) {
+      if (groups.length >= MAX_GROUPS) break;
+      group = { id: crypto.randomUUID(), name: item.name, tabs: [] }; // a fresh id: the file's id could clash with another group
+      if (item.icon) group.icon = item.icon;
+      groups.push(group);
+      changed++;
+    }
+    for (const entry of item.tabs) if (addTab(group, entry) === "added") changed++;
+  }
+  library = parseIcons([...library, ...parseIcons(data?.icons)]);
+  await chrome.storage.local.set({ [ICONS_KEY]: library });
+  if (!changed) return say("Nothing new in that file.");
+  await commit();
+}
+
+$("export").addEventListener("click", exportGroups);
+$("import").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", async () => {
+  const [file] = $("file").files;
+  $("file").value = ""; // so the same file can be picked again
+  if (file) await importGroups(file);
+});
 
 // The name field is hidden while groups exist (user, 2026-12-02): the accent button in the header shows it, and it hides again after
 // a group is made, on Escape, or when the button is pressed again. It never takes the focus on its own (no autofocus).

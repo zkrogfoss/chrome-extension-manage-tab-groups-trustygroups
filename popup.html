@@ -131,6 +131,9 @@
       <label for="rememberOpen">Keep the last group open
         <span class="switch"><input id="rememberOpen" type="checkbox" role="switch" checked><span class="track"></span></span>
       </label>
+      <label for="syncOn">Sync with my other computers
+        <span class="switch"><input id="syncOn" type="checkbox" role="switch"><span class="track"></span></span>
+      </label>
       <div class="actions">
         <button class="btn" id="export" type="button">Export groups</button>
         <button class="btn" id="import" type="button">Import groups</button>
@@ -149,6 +152,7 @@
   </div>
   <p id="note" role="status" hidden></p>
   <script src="groups.js"></script>
+  <script src="store.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

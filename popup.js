@@ -27,6 +27,10 @@ let drag = null;       // { group, from } while a tab row is being dragged
 let focusUrl = null;   // the address button to focus again after a keyboard move redraws the list
 let picking = null;    // id of the group whose icon choices are shown
 let library = [];      // favicon addresses the user pulled (ICONS_KEY), offered in every group's icon choices
+let syncOn = false;    // this device syncs through Chrome sync (store.js)
+let syncKnown = {};    // what sync holds, key -> JSON, so only changed items are written
+const snapshot = () => JSON.stringify({ groups, library, settings });
+let savedState = snapshot(); // the last saved state, to put back a change that doesn't fit
 
 function say(text, isErr = false) {
   $("note").textContent = text;
@@ -92,8 +96,7 @@ async function pullIcon(group) {
   }
   if (!fresh) return say(group.tabs[0] ? `No icon found for ${new URL(group.tabs[0].url).host}.` : "This page has no icon to pull.", true);
   library = parseIcons([fresh, ...library]); // newest first; an address already there moves to the front
-  await chrome.storage.local.set({ [ICONS_KEY]: library });
-  await setGroupIcon(group, fresh);
+  await setGroupIcon(group, fresh); // saves the library too
 }
 
 function iconButton(name, label, onClick, disabled = false) {
@@ -105,24 +108,47 @@ function iconButton(name, label, onClick, disabled = false) {
 }
 
 async function persist() {
-  await chrome.storage.local.set({ [GROUPS_KEY]: groups });
+  savedState = snapshot();
+  await chrome.storage.local.set({ [GROUPS_KEY]: groups, [ICONS_KEY]: library, [SETTINGS_KEY]: settings });
+  if (!syncOn) return;
+  try { syncKnown = await writeSync({ groups, library, settings }, syncKnown); }
+  catch (e) { say(`Saved here, not synced: ${e.message}`, true); } // e.g. a quota: the local copy is kept and the next change tries again
 }
 
-// Every change goes through here: forget the "armed" delete, redraw, then save. Redraw first: the old rows' handlers carry
-// their old indexes, so a second keypress or click arriving while the save is still running must already find the new rows.
+// Puts back the last saved state (a change that didn't fit).
+function restore() {
+  const s = JSON.parse(savedState);
+  groups = parseGroups(s.groups);
+  library = parseIcons(s.library);
+  settings = parseSettings(s.settings);
+  showSettings();
+}
+
+// Every change goes through here: forget the "armed" delete, check it fits, redraw, then save. Redraw first: the old rows' handlers
+// carry their old indexes, so a second keypress or click arriving while the save is still running must already find the new rows.
+// The sync space is the limit with sync off too (user, 2026-12-03), so turning sync on never fails for size. A change that makes
+// the data smaller always goes through, so groups saved before these limits can still be trimmed. Returns false when refused.
 async function commit() {
   armed = null;
   picking = null;
   say(""); // an old message must not outlive the next change; errors are set again by the caller after this
+  const problem = tooBig({ groups, library, settings });
+  if (problem && measure(syncItems({ groups, library, settings })).total > measure(syncItems(JSON.parse(savedState))).total) {
+    restore();
+    render();
+    say(problem, true);
+    return false;
+  }
   render();
   await persist();
+  return true;
 }
 
 async function addCurrent(group) {
   if (!tab) return say("This page can't be saved.", true);
   const result = addTab(group, tab);
   if (result === "duplicate") return say(`Already in ${group.name}.`);
-  if (result === "full") return say(`${group.name} is full (${MAX_TABS} tabs).`, true);
+  if (result === "full") return say(`${group.name} is full (${LIMIT_TABS} tabs).`, true);
   showOnly(group.id); // the new tab shows in the list: no "Added" message needed
   await commit();
 }
@@ -132,7 +158,7 @@ async function create() {
   if (!name) return say("Type a group name.", true);
   let group = groups.find((g) => g.name.toLowerCase() === name.toLowerCase()); // the same name means the same group
   if (!group) {
-    if (groups.length >= MAX_GROUPS) return say(`Up to ${MAX_GROUPS} groups.`, true);
+    if (groups.length >= LIMIT_GROUPS) return say(`Up to ${LIMIT_GROUPS} groups.`, true);
     group = { id: crypto.randomUUID(), name, tabs: [] };
     groups.push(group);
   }
@@ -207,7 +233,7 @@ async function moveToGroup(source, from, target, at) {
   const entry = source.tabs[from];
   if (!entry) return;
   if (target.tabs.some((t) => t.url === entry.url)) return say(`Already in ${target.name}.`);
-  if (target.tabs.length >= MAX_TABS) return say(`${target.name} is full (${MAX_TABS} tabs).`, true);
+  if (target.tabs.length >= LIMIT_TABS) return say(`${target.name} is full (${LIMIT_TABS} tabs).`, true);
   source.tabs.splice(from, 1);
   target.tabs.splice(Math.min(at, target.tabs.length), 0, entry);
   showOnly(target.id); // show where it went (the source group closes)
@@ -376,16 +402,28 @@ function render() {
   }
 }
 
-async function start() {
-  const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-  tab = active && isSavable(active.url) ? { url: active.url, title: active.title, icon: active.favIconUrl } : null; // icon: parseTab drops it unless it is an http(s) address
-  const stored = await chrome.storage.local.get([GROUPS_KEY, SETTINGS_KEY, ICONS_KEY, OPEN_KEY]);
-  groups = parseGroups(stored[GROUPS_KEY]);
-  library = parseIcons(stored[ICONS_KEY]);
-  settings = parseSettings(stored[SETTINGS_KEY]);
+function showSettings() { // puts the saved switches on screen
   $("confirmGroup").checked = settings.confirmGroup;
   $("confirmTab").checked = settings.confirmTab;
   $("rememberOpen").checked = settings.rememberOpen;
+}
+
+async function start() {
+  const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+  tab = active && isSavable(active.url) ? { url: active.url, title: active.title, icon: active.favIconUrl } : null; // icon: parseTab drops it unless it is an http(s) address
+  const stored = await chrome.storage.local.get([GROUPS_KEY, SETTINGS_KEY, ICONS_KEY, OPEN_KEY, SYNC_KEY]);
+  groups = parseGroups(stored[GROUPS_KEY]);
+  library = parseIcons(stored[ICONS_KEY]);
+  settings = parseSettings(stored[SETTINGS_KEY]);
+  savedState = snapshot();
+  showSettings();
+  syncOn = stored[SYNC_KEY] === true;
+  $("syncOn").checked = syncOn;
+  if (syncOn) {
+    const remote = await readSync();
+    if (remote) await adopt(remote);
+    else { syncKnown = {}; await persist(); } // sync holds nothing (emptied in Chrome's settings): this computer's copy goes up
+  }
   savedOpen = typeof stored[OPEN_KEY] === "string" ? stored[OPEN_KEY] : "";
   if (settings.rememberOpen && groups.some((g) => g.id === savedOpen)) showOnly(savedOpen); // a deleted group is simply not found
   render();
@@ -402,15 +440,87 @@ for (const field of ["confirmGroup", "confirmTab", "rememberOpen"]) {
   $(field).addEventListener("change", async () => {
     settings = { ...settings, [field]: $(field).checked };
     armed = null;
-    await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
     render();
+    await persist(); // the switches sync too
   });
+}
+
+// Takes the synced state as this computer's own: the popup and the local copy follow it.
+async function adopt(remote) {
+  syncKnown = knownFrom(remote.raw);
+  ({ groups, library, settings } = remote.state);
+  savedState = snapshot();
+  showSettings();
+  await chrome.storage.local.set({ [GROUPS_KEY]: groups, [ICONS_KEY]: library, [SETTINGS_KEY]: settings });
+}
+
+// Turning sync on adds this computer's groups to what sync already holds, the same way an import adds (same name merges, nothing is
+// removed); the synced switches win. Refused, and nothing changes, when the result would not fit. Off: this computer keeps its copy and
+// stops following; sync keeps the data for the other computers.
+$("syncOn").addEventListener("change", async () => {
+  armed = null;
+  const refuse = (text) => { $("syncOn").checked = false; say(text, true); };
+  if (!$("syncOn").checked) {
+    syncOn = false;
+    await chrome.storage.local.set({ [SYNC_KEY]: false });
+    return say("Sync is off on this computer. Your groups stay here.");
+  }
+  let remote;
+  try { remote = await readSync(); } catch (e) { return refuse(`Sync isn't available: ${e.message}`); }
+  const next = remote ? structuredClone(remote.state) : { groups: structuredClone(groups), library, settings };
+  if (remote) {
+    const { dropped } = mergeGroups(next.groups, groups);
+    if (dropped) return refuse(`${dropped} of your tabs or groups don't fit the limits (${LIMIT_GROUPS} groups, ${LIMIT_TABS} tabs each). Remove some, then turn sync on.`);
+    next.library = parseIcons([...next.library, ...library]);
+  }
+  const problem = tooBig(next);
+  if (problem) return refuse(problem);
+  syncOn = true;
+  ({ groups, library, settings } = next);
+  showSettings();
+  syncKnown = remote ? knownFrom(remote.raw) : {};
+  await chrome.storage.local.set({ [SYNC_KEY]: true });
+  render();
+  await persist();
+  if ($("note").className !== "err") say("Syncing with your other computers.");
+});
+
+// Another computer's change arriving while the popup is open. Our own writes come back here too: the same state is skipped.
+chrome.storage.onChanged.addListener(async (_changes, area) => {
+  if (area !== "sync" || !syncOn) return;
+  const remote = await readSync();
+  if (!remote || JSON.stringify(remote.state) === snapshot()) return;
+  await adopt(remote);
+  render();
+});
+
+// Adds `incoming` groups to `list`: a group with the same name (any case) gets the tabs it doesn't have yet, other groups are added
+// with a fresh id (the incoming id could clash). Nothing is removed. Returns how many things were added and how many didn't fit.
+function mergeGroups(list, incoming) {
+  let changed = 0;
+  let dropped = 0;
+  for (const item of incoming) {
+    let group = list.find((g) => g.name.toLowerCase() === item.name.toLowerCase());
+    if (!group) {
+      if (list.length >= LIMIT_GROUPS) { dropped++; continue; }
+      group = { id: crypto.randomUUID(), name: item.name, tabs: [] };
+      if (item.icon) group.icon = item.icon;
+      list.push(group);
+      changed++;
+    }
+    for (const entry of item.tabs) {
+      const result = addTab(group, entry);
+      if (result === "added") changed++;
+      else if (result === "full") dropped++;
+    }
+  }
+  return { changed, dropped };
 }
 
 // Export / import (user, 2026-12-02): one JSON file with the groups and the pulled-icon library. Import adds to what is there: a group
 // with the same name gets the tabs it does not have yet, other groups are added, nothing is removed or replaced. No new permission.
 async function exportGroups() {
-  const data = { app: "TrustyGroups", version: 1, groups, icons: library };
+  const data = { app: "TrustyGroups", version: 1, settings, groups, icons: library }; // not which group is open: that is per device
   const text = JSON.stringify(data, null, 2);
   // A plain download, to the browser's download folder. A Save As dialog (showSaveFilePicker) was tried on 2026-12-02 and dropped: in a real
   // popup the file was not written (Chrome closes the popup when the dialog takes the focus, so the script stops before it writes).
@@ -425,23 +535,19 @@ async function importGroups(file) {
   let data;
   try { data = JSON.parse(await file.text()); } catch { return bad(); }
   const incoming = parseGroups(Array.isArray(data) ? data : data?.groups); // everything goes through the same checks as storage
-  if (!incoming.length) return bad();
-  let changed = 0;
-  for (const item of incoming) {
-    let group = groups.find((g) => g.name.toLowerCase() === item.name.toLowerCase());
-    if (!group) {
-      if (groups.length >= MAX_GROUPS) break;
-      group = { id: crypto.randomUUID(), name: item.name, tabs: [] }; // a fresh id: the file's id could clash with another group
-      if (item.icon) group.icon = item.icon;
-      groups.push(group);
-      changed++;
-    }
-    for (const entry of item.tabs) if (addTab(group, entry) === "added") changed++;
-  }
+  const hasSettings = !!data?.settings && typeof data.settings === "object" && !Array.isArray(data.settings);
+  if (!incoming.length && !hasSettings) return bad(); // an export from a browser with no groups still carries the switches
+  const { changed, dropped } = mergeGroups(groups, incoming);
+  const before = JSON.stringify({ library, settings });
   library = parseIcons([...library, ...parseIcons(data?.icons)]);
-  await chrome.storage.local.set({ [ICONS_KEY]: library });
-  if (!changed) return say("Nothing new in that file.");
-  await commit();
+  // The file's switches replace this browser's (the one thing import does not only add): they are a choice, not a list.
+  if (hasSettings) {
+    settings = parseSettings(data.settings);
+    showSettings();
+  }
+  const didntFit = `${dropped} of its tabs or groups didn't fit (${LIMIT_GROUPS} groups, ${LIMIT_TABS} tabs each).`;
+  if (!changed && JSON.stringify({ library, settings }) === before) return say(dropped ? didntFit : "Nothing new in that file.", !!dropped);
+  if (await commit() && dropped) say(didntFit, true); // commit() refuses the whole import when it doesn't fit the sync space
 }
 
 $("export").addEventListener("click", exportGroups);

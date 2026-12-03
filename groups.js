@@ -1,16 +1,19 @@
-// What the popup stores and how it is checked. Storage holds one key, "groups": a list of { id, name, icon? (built-in id or pulled address), tabs: [{ url, title, icon? }] }.
+// What the popup stores and how it is checked. Key "groups": a list of { id, name, icon? (built-in id or pulled address), tabs: [{ url, title, icon?, sleeping? }] }.
 // Sends nothing anywhere. Everything read from storage goes through parseGroups, so a damaged or foreign value is ignored.
 const GROUPS_KEY = "groups";
 const SETTINGS_KEY = "settings"; // { confirmGroup, confirmTab, rememberOpen }: ask before deleting a group / removing a tab; reopen the last open group
 const OPEN_KEY = "openGroup"; // id of the group that was open when the popup closed ("" = none), only kept while rememberOpen is on
-const MAX_GROUPS = 50;
-const MAX_TABS = 100; // per group; keeps storage small and a group openable
+const MAX_GROUPS = 50; // what reading storage keeps: the limits before sync, so groups saved under them are never cut
+const MAX_TABS = 100;
+// What adding allows (user, 2026-12-03: limits that fit Chrome sync, with about 3 pulled icons per group). store.js also checks bytes.
+const LIMIT_GROUPS = 20;
+const LIMIT_TABS = 25; // per group: about 300 bytes a tab fits one 8 KB sync item
 
 const isAwake = (entry) => !entry.sleeping; // the tabs Open opens
 // A group may carry one of these icon ids (drawn in popup.js); without one it shows the favicon of its first tab.
 const GROUP_ICONS = ["star", "heart", "bookmark", "bolt"]; // four filled shapes (user, 2026-12-02)
 const ICONS_KEY = "icons"; // the library of favicons the user pulled: a list of http(s) addresses, kept until the extension is removed
-const MAX_ICONS = 50;
+const MAX_ICONS = 60; // 3 per group at LIMIT_GROUPS
 
 // Only ordinary web pages: opening javascript:, data: or browser-internal addresses from a saved list is never wanted.
 const isSavable = (url) => typeof url === "string" && url.length <= 2000 && /^https?:\/\//i.test(url);
@@ -68,7 +71,7 @@ function parseSettings(value) {
 // Adds a tab to a group unless its address is already there. Returns "added", "duplicate" or "full".
 function addTab(group, tab) {
   if (group.tabs.some((t) => t.url === tab.url)) return "duplicate";
-  if (group.tabs.length >= MAX_TABS) return "full";
+  if (group.tabs.length >= LIMIT_TABS) return "full";
   group.tabs.push(parseTab(tab));
   return "added";
 }

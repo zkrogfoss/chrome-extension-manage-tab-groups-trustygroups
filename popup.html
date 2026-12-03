@@ -13,9 +13,11 @@
   body { width: 400px; }
   .tools { display: flex; align-items: center; }
   /* The way to a new group (user, 2026-12-02: the always-visible field took too much room): an accent-coloured button, so it is obvious. */
-  :root { --dim-accent: color-mix(in srgb, var(--accent) 60%, var(--muted)); } /* one dimmed orange for the New group button and the sleeping moons (user: they must match) */
-  #new-btn { color: var(--dim-accent); } /* full orange on hover and when open */
-  #new-btn:hover, #new-btn[aria-expanded="true"] { color: var(--accent); background: var(--soft); }
+  /* One orange everywhere (user, 2026-12-03: switches, New group button and moons must match): the brand accent in popup.css is
+     already the soft shade, so these use it as it is. */
+  :root { --dim-accent: var(--accent); }
+  #new-btn { color: var(--dim-accent); }
+  #new-btn:hover, #new-btn[aria-expanded="true"] { background: var(--soft); }
   #settings-btn[aria-expanded="true"] { color: var(--fg); background: var(--soft); }
   /* Settings slide open by animating the row height 0fr -> 1fr. The negative margin cancels the body's 4px grid gap while closed,
      so a closed panel takes no space; the first label's own margin is the space under the header line (clipped away when closed). */

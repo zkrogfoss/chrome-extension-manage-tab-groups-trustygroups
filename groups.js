@@ -60,6 +60,23 @@ function parseIcons(value) {
   return Array.isArray(value) ? [...new Set(value.filter(isSavable))].slice(0, MAX_ICONS) : [];
 }
 
+// Pictures of icons whose address only loads on one computer (user, 2026-12-03: a localhost icon showed a globe on the other laptop).
+// Key "pictures": { icon address: "data:image/png;base64,..." }, local addresses only, at most MAX_PICTURES (about 1 KB each in sync).
+const PICTURES_KEY = "pictures";
+const MAX_PICTURES = 10;
+function isLocal(url) { // localhost, *.local and private network addresses: they don't load on another computer
+  let host;
+  try { host = new URL(url).hostname; } catch { return false; }
+  return host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host === "[::1]"
+    || /^(127|10)\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+}
+// PNG only, as Chrome's favicon copy gives it; an <img> never runs anything from a data: PNG.
+const isPicture = (value) => typeof value === "string" && value.length <= 4000 && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(value);
+function parsePictures(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter(([url, pic]) => isSavable(url) && isLocal(url) && isPicture(pic)).slice(0, MAX_PICTURES));
+}
+
 // The address every browser tries for a site's icon, whatever page of the site is saved.
 const siteFavicon = (url) => new URL("/favicon.ico", url).href;
 

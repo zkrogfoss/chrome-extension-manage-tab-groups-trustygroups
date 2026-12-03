@@ -60,6 +60,7 @@ Save tabs into groups you name (a client, a repo list, a project), then reopen a
 
 - A group shows the favicon of its first tab by default, so it changes when you move another address to the top (the site's `/favicon.ico` when none was saved, a globe when that fails too).
 - Click the icon to choose: the **pull** button, four built-in shapes (star, heart, bookmark, bolt), the site's icon, and the icons you pulled before. The chosen one has a faint orange background.
+- Icons from local addresses (`localhost`, `*.local`, your home or office network) only load where that server runs. So TrustyGroups also keeps a small picture of them (up to 10, about 1 KB each), taken from Chrome's own copy of the icon on the computer where you visited the page. Another computer shows the picture when the address doesn't load there.
 - **Pull** takes the icon of the page you are on, from any site, gives it to the group and keeps it in a library that every group can pick from (up to 60, kept until you remove the extension; the same icon is never listed twice). With a page that has no icon it tries the group's first page at `/favicon.ico`.
 
 ### Settings (the sliders icon)
@@ -77,17 +78,17 @@ from them.
 
 ## Privacy
 
-No analytics, no account, and the extension's own code sends nothing anywhere. Saved in the browser's local extension storage (and, only with **Sync via Chrome sync** on, also in Chrome sync, which Chrome carries through your Google account to your other signed-in browsers; which group was open stays local): for each group its name, whether it is archived (and the icon you chose for it: a built-in one or the address of a pulled favicon), for each tab in it the address, the page title, the address of its favicon and whether it sleeps, the library of pulled favicon addresses, which group was open last, the three settings switches (on or off), and whether sync is on for this computer. Nothing is read from a page; the extension has no content script and never looks at tabs you didn't mark. An exported file is written by you, to where you choose; nothing is uploaded.
+No analytics, no account, and the extension's own code sends nothing anywhere. Saved in the browser's local extension storage (and, only with **Sync via Chrome sync** on, also in Chrome sync, which Chrome carries through your Google account to your other signed-in browsers; which group was open stays local): for each group its name, whether it is archived (and the icon you chose for it: a built-in one or the address of a pulled favicon), for each tab in it the address, the page title, the address of its favicon and whether it sleeps, the library of pulled favicon addresses, small pictures of icons from local addresses (up to 10), which group was open last, the three settings switches (on or off), and whether sync is on for this computer. Nothing is read from a page; the extension has no content script and never looks at tabs you didn't mark. An exported file is written by you, to where you choose; nothing is uploaded.
 
 One thing to know: the popup shows each group's favicon, and the browser loads that small image from the site's own address (without a referrer) when you open the popup. Choose one of the built-in icons for a group and nothing is loaded for it.
 
-Permissions: `storage` keeps the groups (and syncs them when you turn sync on); `activeTab` lets the popup read the address, title and favicon address of the tab you are on when you click the icon or use the shortcut.
+Permissions: `storage` keeps the groups (and syncs them when you turn sync on); `activeTab` lets the popup read the address, title and favicon address of the tab you are on when you click the icon or use the shortcut; `favicon` lets it read Chrome's own copy of a page's icon, used only for icons from local addresses (Chrome shows "Read the icons of the websites you visit" for it).
 
 ## Files
 
 | File | Job |
 | --- | --- |
-| `manifest.json` | Permissions (`storage`, `activeTab`) and the shortcut |
+| `manifest.json` | Permissions (`storage`, `activeTab`, `favicon`) and the shortcut |
 | `groups.js` | What is stored, and the checks every stored value goes through |
 | `store.js` | Optional sync: what goes to Chrome sync, and the size limits |
 | `popup.html`, `popup.js` | The group list, the new-group box, settings, export and import |

@@ -9,6 +9,7 @@ Save tabs into groups you name (a client, a repo list, a project), then reopen a
 - **Named groups.** Mark the tab you are on into a group; the same name (any capitalisation) adds to the same group.
 - **Open a whole group** in the window you are in, in the order of the list.
 - **Sleeping tabs.** Keep a page in the group but leave it out when the group opens.
+- **Archive** a group out of the list, put it back later, or clear the archive.
 - **Reorder** by dragging, or with the keyboard. **Move** a tab to another group by dragging it onto that group's name.
 - **Icons.** Each group shows the favicon of its first tab, or an icon you pick: four built-in shapes, or a favicon you pulled from any page.
 - **Remembers the open group**, so the popup comes back the way you left it.
@@ -40,6 +41,12 @@ Save tabs into groups you name (a client, a repo list, a project), then reopen a
 - Click a group's name to see its tabs by address (one group is open at a time), parameters included (`localhost:8000/where-to-buy` and `localhost:8000/where-to-buy?mock=22` are two tabs). Click an address to open just that tab. Hover to see the page title. Long addresses are shortened in the middle, so the start and the end both show.
 - The popup remembers which group was open when you closed it, and shows it open next time (**Keep the last group open** in the settings, on by default).
 
+### Archive
+
+- The box icon on a group **archives** it: it leaves the list but keeps its tabs. **Archive (n)** under the list shows the archived groups; **Put back** returns one to the list. The section only shows while something is archived.
+- **Clear archive** deletes every archived group for good, after asking once more. Typing the name of an archived group as a new group puts that group back.
+- Archived groups count toward the limits below and sync like the others.
+
 ### Sleeping tabs
 
 - The moon on a tab puts it to **sleep**: it stays in the group, dimmed, but **Open** leaves it out. Press the moon again to wake it. Clicking its address still opens it. When every tab of a group sleeps, Open is off.
@@ -59,7 +66,7 @@ Save tabs into groups you name (a client, a repo list, a project), then reopen a
 
 - **Confirm before deleting a group** and **Confirm before removing a tab**: both on by default.
 - **Keep the last group open**: on by default.
-- **Sync with my other computers**: off by default. Turn it on in each browser where you are signed in to Chrome with the same Google account (and Chrome sync is on): the groups, the icon library and the three switches above then follow you; which group is open stays per computer. The first time, this computer's groups are added to what is already synced, the same way an import adds. Turning it off keeps the groups on this computer and stops following. If two computers change the same thing at nearly the same moment, one of the two changes may be lost.
+- **Sync via Chrome sync (your Google account)**: off by default. Turn it on in each browser where you are signed in to Chrome with the same Google account (and Chrome sync is on): the groups, the icon library and the three switches above then follow you; which group is open stays per computer. The first time, this computer's groups are added to what is already synced, the same way an import adds. Turning it off keeps the groups on this computer and stops following. If two computers change the same thing at nearly the same moment, one of the two changes may be lost.
 - **Export groups** writes `trustygroups.json` with your groups, the library of pulled icons and the three switches. Icons are saved as addresses, not pictures, so a favicon shows on another computer only if its address can be reached there (a `localhost` one won't). **Import groups** reads such a file and adds: a group with the same name gets the tabs it doesn't have yet, other groups are added, nothing is removed. The switches in the file replace the ones in this browser. The file holds your page addresses and titles, so treat it like your bookmarks.
 - The moon/sun button switches between light and dark.
 
@@ -70,7 +77,7 @@ from them.
 
 ## Privacy
 
-No analytics, no account, and the extension's own code sends nothing anywhere. Saved in the browser's local extension storage (and, only with **Sync with my other computers** on, also in Chrome sync, which Chrome carries through your Google account to your other signed-in browsers; which group was open stays local): for each group its name (and the icon you chose for it: a built-in one or the address of a pulled favicon), for each tab in it the address, the page title, the address of its favicon and whether it sleeps, the library of pulled favicon addresses, which group was open last, the three settings switches (on or off), and whether sync is on for this computer. Nothing is read from a page; the extension has no content script and never looks at tabs you didn't mark. An exported file is written by you, to where you choose; nothing is uploaded.
+No analytics, no account, and the extension's own code sends nothing anywhere. Saved in the browser's local extension storage (and, only with **Sync via Chrome sync** on, also in Chrome sync, which Chrome carries through your Google account to your other signed-in browsers; which group was open stays local): for each group its name, whether it is archived (and the icon you chose for it: a built-in one or the address of a pulled favicon), for each tab in it the address, the page title, the address of its favicon and whether it sleeps, the library of pulled favicon addresses, which group was open last, the three settings switches (on or off), and whether sync is on for this computer. Nothing is read from a page; the extension has no content script and never looks at tabs you didn't mark. An exported file is written by you, to where you choose; nothing is uploaded.
 
 One thing to know: the popup shows each group's favicon, and the browser loads that small image from the site's own address (without a referrer) when you open the popup. Choose one of the built-in icons for a group and nothing is loaded for it.
 

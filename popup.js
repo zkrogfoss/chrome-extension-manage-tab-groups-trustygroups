@@ -9,6 +9,7 @@ const ICONS = {
   chevron: "M6 9l6 6 6-6",
   moon: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z", // sleeping tabs (same shape as the header's dark-mode moon)
   refresh: "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5",
+  archive: "M3 4h18v4H3zM5 8v11a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4", // a box: moves the group to the Archive section
   globe: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z", // shown when a group has no favicon to show
   // The ids in GROUP_ICONS (groups.js): the few icons a group can be given instead of its site's favicon.
   star: "M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.9L12 17.8 5.8 21.1 7 14.2 2 9.3l6.9-1z",
@@ -27,6 +28,8 @@ let drag = null;       // { group, from } while a tab row is being dragged
 let focusUrl = null;   // the address button to focus again after a keyboard move redraws the list
 let picking = null;    // id of the group whose icon choices are shown
 let library = [];      // favicon addresses the user pulled (ICONS_KEY), offered in every group's icon choices
+let archiveOpen = false; // the Archive section's list is shown (a view state, not saved)
+const live = () => groups.filter((g) => !g.archived); // the groups in the main list; archived ones still count toward the limits
 let syncOn = false;    // this device syncs through Chrome sync (store.js)
 let syncKnown = {};    // what sync holds, key -> JSON, so only changed items are written
 const snapshot = () => JSON.stringify({ groups, library, settings });
@@ -157,8 +160,9 @@ async function create() {
   const name = cleanName($("name").value);
   if (!name) return say("Type a group name.", true);
   let group = groups.find((g) => g.name.toLowerCase() === name.toLowerCase()); // the same name means the same group
+  if (group?.archived) delete group.archived; // an archived group of that name comes back, rather than getting the tab out of sight
   if (!group) {
-    if (groups.length >= LIMIT_GROUPS) return say(`Up to ${LIMIT_GROUPS} groups.`, true);
+    if (groups.length >= LIMIT_GROUPS) return say(`Up to ${LIMIT_GROUPS} groups${groups.length > live().length ? ", archived ones included" : ""}.`, true);
     group = { id: crypto.randomUUID(), name, tabs: [] };
     groups.push(group);
   }
@@ -204,6 +208,51 @@ async function removeGroup(group) {
   groups = groups.filter((g) => g !== group);
   await commit();
 }
+
+// Archive (user, 2026-12-03): a group leaves the list but is kept, and can be put back; Clear archive deletes all archived ones.
+async function archiveGroup(group) {
+  group.archived = true;
+  expanded.delete(group.id);
+  await commit();
+}
+
+async function putBack(group) {
+  delete group.archived;
+  await commit();
+}
+
+async function clearArchive() {
+  groups = groups.filter((g) => !g.archived);
+  archiveOpen = false;
+  await commit();
+}
+
+function archivedRow(group) {
+  const li = Object.assign(document.createElement("li"), { className: "a" });
+  const back = Object.assign(document.createElement("button"), { type: "button", className: "back", textContent: "Put back" });
+  back.setAttribute("aria-label", `Put back ${group.name}`);
+  back.addEventListener("click", () => putBack(group));
+  li.append(Object.assign(document.createElement("span"), { className: "label", textContent: group.name, title: group.name }),
+    Object.assign(document.createElement("span"), { className: "count", textContent: String(group.tabs.length) }), back);
+  return li;
+}
+
+// Shown only while something is archived (user, 2026-12-03). Clearing always asks once more, whatever the confirm switches say.
+function renderArchive() {
+  const old = groups.filter((g) => g.archived);
+  if (!old.length) archiveOpen = false;
+  $("archive").hidden = !old.length;
+  $("archive-label").textContent = `Archive (${old.length})`;
+  $("archive-btn").setAttribute("aria-expanded", String(archiveOpen));
+  $("archived").hidden = !archiveOpen;
+  $("archived").replaceChildren(...old.map(archivedRow));
+  const sure = armed === "clear";
+  $("clear").hidden = !archiveOpen;
+  $("clear").textContent = sure ? `Delete ${old.length} for good?` : "Clear archive";
+  $("clear").classList.toggle("armed", sure);
+}
+$("archive-btn").addEventListener("click", () => { archiveOpen = !archiveOpen; armed = null; render(); });
+$("clear").addEventListener("click", () => ask("clear", true, clearArchive));
 
 async function removeTab(group, entry) {
   group.tabs = group.tabs.filter((t) => t !== entry);
@@ -321,6 +370,7 @@ function groupRow(group) {
     toggle,
     iconButton("add", `Add this tab to ${group.name}`, () => addCurrent(group), !tab),
     iconButton("open", `Open ${group.name}`, () => openGroup(group), !group.tabs.some(isAwake)),
+    iconButton("archive", `Archive ${group.name}`, () => archiveGroup(group)),
   );
   row.append(deleteButton(`g:${group.id}`, `Delete ${group.name}`, settings.confirmGroup, () => removeGroup(group)));
   li.append(row);
@@ -393,9 +443,10 @@ function rememberOpen() {
 
 function render() {
   rememberOpen();
-  $("groups").replaceChildren(...groups.map(groupRow));
-  $("empty").hidden = groups.length > 0;
-  if (!groups.length) setField(true, false); // with no group the field is the only way in, so it is always shown
+  $("groups").replaceChildren(...live().map(groupRow));
+  $("empty").hidden = live().length > 0;
+  if (!live().length) setField(true, false); // with no group the field is the only way in, so it is always shown
+  renderArchive();
   if (focusUrl) { // after a keyboard move the redrawn button must keep the focus, or a second keypress would go nowhere
     [...document.querySelectorAll(".t .title")].find((b) => b.dataset.url === focusUrl)?.focus();
     focusUrl = null;
@@ -505,6 +556,7 @@ function mergeGroups(list, incoming) {
       if (list.length >= LIMIT_GROUPS) { dropped++; continue; }
       group = { id: crypto.randomUUID(), name: item.name, tabs: [] };
       if (item.icon) group.icon = item.icon;
+      if (item.archived) group.archived = true;
       list.push(group);
       changed++;
     }
@@ -561,7 +613,7 @@ $("file").addEventListener("change", async () => {
 // The name field is hidden while groups exist (user, 2026-12-02): the accent button in the header shows it, and it hides again after
 // a group is made, on Escape, or when the button is pressed again. It never takes the focus on its own (no autofocus).
 function setField(show, focus = true) {
-  if (!show && !groups.length) return; // nothing to go back to
+  if (!show && !live().length) return; // nothing to go back to
   $("main").hidden = !show;
   $("new-btn").setAttribute("aria-expanded", String(show));
   if (show && focus) $("name").focus();

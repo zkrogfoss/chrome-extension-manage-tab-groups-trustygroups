@@ -1,4 +1,4 @@
-// What the popup stores and how it is checked. Key "groups": a list of { id, name, icon? (built-in id or pulled address), tabs: [{ url, title, icon?, sleeping? }] }.
+// What the popup stores and how it is checked. Key "groups": a list of { id, name, icon? (built-in id or pulled address), archived?, tabs: [{ url, title, icon?, sleeping? }] }.
 // Sends nothing anywhere. Everything read from storage goes through parseGroups, so a damaged or foreign value is ignored.
 const GROUPS_KEY = "groups";
 const SETTINGS_KEY = "settings"; // { confirmGroup, confirmTab, rememberOpen }: ask before deleting a group / removing a tab; reopen the last open group
@@ -49,6 +49,7 @@ function parseGroups(value) {
     const tabs = (Array.isArray(item.tabs) ? item.tabs : []).slice(0, MAX_TABS).map(parseTab).filter(Boolean);
     const group = { id: item.id, name, tabs };
     if (GROUP_ICONS.includes(item.icon) || isSavable(item.icon)) group.icon = item.icon; // one of our ids, or a pulled favicon address; nothing else
+    if (item.archived === true) group.archived = true; // out of the list, in the Archive section (absent = live)
     groups.push(group);
   }
   return groups;

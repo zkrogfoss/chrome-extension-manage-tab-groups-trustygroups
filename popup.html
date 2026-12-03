@@ -100,6 +100,23 @@
   .t .icon-btn { width: 26px; height: 26px; }
   .t .icon-btn svg { width: 14px; height: 14px; }
   #empty { margin: 10px 0 0; padding-left: 12px; color: var(--muted); }
+  /* Archive (user, 2026-12-03: "Footer link under list"): "Archive (n)" opens the archived groups, each with Put back, and Clear archive
+     (asks once more). Muted, so it recedes behind the live groups; text 12px in, like the field's text and the tab addresses. */
+  #archive { display: grid; gap: 2px; margin-top: 6px; }
+  #archive-btn, .a .back, #clear { font: inherit; color: var(--muted); background: none; border: 0; border-radius: 8px; cursor: pointer; }
+  #archive-btn { display: flex; align-items: center; gap: 6px; justify-self: start; padding: 4px 8px 4px 12px; }
+  #archive-btn:hover, .a .back:hover, #clear:hover { color: var(--fg); background: var(--soft); }
+  #archive-btn svg { width: 14px; height: 14px; transition: transform .15s; }
+  #archive-btn[aria-expanded="true"] svg { transform: rotate(180deg); }
+  #archived { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+  #archive[hidden], #archived[hidden] { display: none; } /* their display: grid would beat the hidden attribute: no archive, no section */
+  .a { display: flex; align-items: center; gap: 6px; padding-left: 12px; border-radius: 8px; }
+  .a .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .a .count { flex: none; color: var(--muted); }
+  .a .back, #clear { padding: 4px 8px; }
+  #clear { justify-self: start; padding-left: 12px; }
+  #clear.armed { color: var(--err); }
+  @media (prefers-reduced-motion: reduce) { #archive-btn svg { transition: none; } }
   #note { margin-top: 6px; } /* the status line is last, a little apart from the list */
   @media (prefers-reduced-motion: reduce) { .g .chev { transition: none; } }
 </style>
@@ -131,7 +148,7 @@
       <label for="rememberOpen">Keep the last group open
         <span class="switch"><input id="rememberOpen" type="checkbox" role="switch" checked><span class="track"></span></span>
       </label>
-      <label for="syncOn">Sync with my other computers
+      <label for="syncOn">Sync via Chrome sync (your Google account)
         <span class="switch"><input id="syncOn" type="checkbox" role="switch"><span class="track"></span></span>
       </label>
       <div class="actions">
@@ -143,6 +160,12 @@
   </div>
   <ul id="groups"></ul>
   <p id="empty" hidden>No groups yet. Name one below and it gets this tab.</p>
+  <div id="archive" hidden>
+    <button id="archive-btn" type="button" aria-expanded="false" aria-controls="archived"><span id="archive-label">Archive</span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+    <ul id="archived" hidden></ul>
+    <button id="clear" type="button" hidden>Clear archive</button>
+  </div>
   <div id="main" hidden>
     <div class="namebox">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 10v6M9 13h6M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></svg>

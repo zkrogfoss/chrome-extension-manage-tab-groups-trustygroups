@@ -10,7 +10,7 @@ Save tabs into groups you name (a client, a repo list, a project), then reopen a
 - **Open a whole group** in the window you are in, in the order of the list.
 - **Sleeping tabs.** Keep a page in the group but leave it out when the group opens.
 - **Archive** a group out of the list, put it back later, or clear the archive.
-- **Reorder** by dragging, or with the keyboard. **Move** a tab to another group by dragging it onto that group's name.
+- **Reorder** tabs and groups by dragging, or with the keyboard. **Move** a tab to another group by dragging it onto that group's name.
 - **Icons.** Each group shows the favicon of its first tab, or an icon you pick: four built-in shapes, or a favicon you pulled from any page.
 - **Remembers the open group**, so the popup comes back the way you left it.
 - **Sync** between your computers through Chrome sync (optional, off by default).
@@ -54,6 +54,7 @@ Save tabs into groups you name (a client, a repo list, a project), then reopen a
 ### Order and moving
 
 - **Reorder** the tabs of a group by dragging a row, or with **Alt+↑ / Alt+↓** on a focused address. Open uses that order.
+- **Reorder groups** the same way: drag a group's row above or below another, or press **Alt+↑ / Alt+↓** on a focused group name.
 - **Move** a tab to another group by dragging it onto that group's name (it goes to the end, and that group opens). A tab already in the target group stays where it is. Sleeping stays with the tab.
 
 ### Icons

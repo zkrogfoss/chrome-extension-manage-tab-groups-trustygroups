@@ -87,6 +87,9 @@
   .t.dragging { opacity: .4; }
   .t.drop-before { box-shadow: 0 -2px 0 var(--accent); }
   .t.drop-after { box-shadow: 0 2px 0 var(--accent); }
+  .g.dragging { opacity: .4; } /* a group being moved (user, 2026-12-03); the lines show where it lands, as for tabs */
+  .g.drop-before { box-shadow: 0 -2px 0 var(--accent); }
+  .g.drop-after { box-shadow: 0 2px 0 var(--accent); }
   .g.drop-into { box-shadow: inset 0 0 0 2px var(--accent); } /* another group's row: the tab will be added to that group */
   /* The tabs are indented as a block (see .tabs), so the row, its hover box and its text move together; the text keeps the 12px inset. */
   /* One line per address (user, 2026-12-01: "neater"): popup.js shortens a long one in the middle (shortUrl), so the start and the end

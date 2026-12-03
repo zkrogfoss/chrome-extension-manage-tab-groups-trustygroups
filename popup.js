@@ -26,6 +26,8 @@ const expanded = new Set(); // ids of the groups whose tab list is shown: never 
 const showOnly = (id) => { expanded.clear(); expanded.add(id); }; // an accordion: opening a group closes the others
 let drag = null;       // { group, from } while a tab row is being dragged
 let focusUrl = null;   // the address button to focus again after a keyboard move redraws the list
+let dragGroup = null;  // the group whose row is being dragged
+let focusGroup = null; // id of the group whose name button to focus again after a keyboard move
 let picking = null;    // id of the group whose icon choices are shown
 let library = [];      // favicon addresses the user pulled (ICONS_KEY), offered in every group's icon choices
 let archiveOpen = false; // the Archive section's list is shown (a view state, not saved)
@@ -350,9 +352,38 @@ async function moveToGroup(source, from, target, at) {
   await commit();
 }
 
-// A group's own row takes a dragged tab from another group and appends it; the outline shows which group will get it.
+// Group order (user, 2026-12-03): `groups` is the order shown and synced (`order`). Moves `group` to just before or after `target`
+// in the whole list, archived groups included, so they keep their place relative to the others.
+async function moveGroup(group, target, after) {
+  if (group === target) return;
+  groups.splice(groups.indexOf(group), 1);
+  groups.splice(groups.indexOf(target) + (after ? 1 : 0), 0, group);
+  focusGroup = group.id;
+  await commit();
+}
+
+// A group's own row: a dragged tab from another group is appended to it (the outline shows which group gets it); a dragged group
+// lands before or after it (the line shows where).
 function groupDropHandlers(row, group) {
+  const after = (e) => e.clientY >= row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2;
+  row.draggable = true;
+  row.addEventListener("dragstart", (e) => {
+    if (drag) return; // a tab row inside started it
+    dragGroup = group;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", group.name);
+    row.classList.add("dragging");
+  });
+  row.addEventListener("dragend", () => { dragGroup = null; row.classList.remove("dragging"); clearDrop(); });
   row.addEventListener("dragover", (e) => {
+    if (dragGroup) {
+      if (dragGroup === group) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+      clearDrop();
+      row.classList.add(after(e) ? "drop-after" : "drop-before");
+      return;
+    }
     if (!drag || drag.group === group) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
@@ -360,6 +391,14 @@ function groupDropHandlers(row, group) {
     row.classList.add("drop-into");
   });
   row.addEventListener("drop", (e) => {
+    if (dragGroup) {
+      e.preventDefault();
+      const moved = dragGroup;
+      dragGroup = null;
+      clearDrop();
+      moveGroup(moved, group, after(e));
+      return;
+    }
     if (!drag || drag.group === group) return;
     e.preventDefault();
     const { group: source, from } = drag;
@@ -425,6 +464,14 @@ function groupRow(group) {
     if (shown) expanded.delete(group.id); else showOnly(group.id);
     armed = null;
     render();
+  });
+  toggle.dataset.id = group.id;
+  toggle.addEventListener("keydown", (e) => { // the keyboard way to reorder groups, like tabs: Alt+Up / Alt+Down past the next shown group
+    if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    const shownGroups = live();
+    const next = shownGroups[shownGroups.indexOf(group) + (e.key === "ArrowUp" ? -1 : 1)];
+    if (next) moveGroup(group, next, e.key === "ArrowDown");
   });
   row.append(
     glyph,
@@ -511,6 +558,10 @@ function render() {
   if (focusUrl) { // after a keyboard move the redrawn button must keep the focus, or a second keypress would go nowhere
     [...document.querySelectorAll(".t .title")].find((b) => b.dataset.url === focusUrl)?.focus();
     focusUrl = null;
+  }
+  if (focusGroup) {
+    [...document.querySelectorAll(".g .name")].find((b) => b.dataset.id === focusGroup)?.focus();
+    focusGroup = null;
   }
 }
 

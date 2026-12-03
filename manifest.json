@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA6iBf4RseFFEIZjCkWFAEBj7jbiOQATUQ+d+z38MwoBRn1lAPrJb71htqVHhf69klNRt0RizKrwxeRGDnXa4TH3/eBLlpqZWM8fcCh9+lQtxGlr6X7CrIhcWIXPmd/Mf3sxdyarW/J224LOSJQnCEqVuxbUp3E0LF2oc6XGBZJ63npfDA2jtYipLBqGYghpr74pr5YNTh1Mr/0bjn4O1MVCOICN713wKWDhCZ/yVbFEG31WUL9mM9jbHYQez82st39PaYrMfPs7i9+VgdQZxvBVr8VvvEohhVWXTyh9TW5DWWuoiDP292DgXv+ydJs5i9OQXyqAHLeZkr1YYy/RiiiQIDAQAB",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoJvPg7ZaNNu5Uek4wrjcHuA2Ej221Xmeq/aax83L1EOnYxjBbJlJ47yGivIteBd0vt0MfKTcIVYsnebBMxmsvHj6T0iAZ6cHM2eGQYP5BSwIuTzCJ8Z2m9kZ5rrfyvyfWoTwzgddqwH6zx19h8HT/XYF80nhTcTuyu1UcClKWpD7qwif/4JauBWiKyXHjZ4uvgXgux2mn+VisACs5e7wIH7KDryyQIMRr/W/tNcdefKEOtxJo5g5Z8/LO/FBTJYWS55GhYoCSnA+s/W8oPb/FioABVrwGA3YFWF/IDsnhTWfC4TqF3gD48UwWF6eKv609mkqjAJLiBP/JsAlTjwg+wIDAQAB",
   "name": "TrustyGroups – Tab Groups",
   "version": "1.0.0",
   "description": "Mark tabs into groups you name, then reopen a whole group in one click. No account, no server; optional Chrome sync.",
